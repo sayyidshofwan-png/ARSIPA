@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="id" class="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arsipa — Penyimpanan Dokumen Penting</title>
+<meta name="theme-color" content="#002b5c">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+    darkMode: 'class',
+    theme: { extend: {
+        fontFamily: { sans: ['Inter', 'sans-serif'] },
+        colors: { brand: { 50:'#eef2ff',100:'#e0e7ff',500:'#4f46e5',600:'#4338ca',700:'#3730a3' } }
+    }}
+}
+</script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<style>
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:9999px}
+.dark ::-webkit-scrollbar-thumb{background:#334155}
+.privacy-blur{filter:blur(6px);user-select:none;transition:filter .2s}
+.privacy-blur:hover{filter:blur(0)}
+@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.shake{animation:shake .35s ease-in-out}
+#dropZone{opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}
+#dropZone.active{opacity:1;visibility:visible}
+</style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased">
+
+<!-- DRAG DROP OVERLAY -->
+<div id="dropZone" class="fixed inset-0 z-[200] bg-brand-500/10 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-none">
+<div class="w-full max-w-md border-4 border-dashed border-brand-500 rounded-3xl bg-white dark:bg-slate-900 p-10 text-center shadow-2xl">
+<div class="w-16 h-16 rounded-2xl bg-brand-500/20 text-brand-600 flex items-center justify-center mx-auto mb-4"><i data-lucide="upload-cloud" class="w-8 h-8"></i></div>
+<h3 class="text-lg font-bold">Lepaskan File di Sini</h3>
+</div>
+</div>
+
+<!-- LAYAR KUNCI PIN -->
+<div id="lockScreen" class="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
+<div id="pinCard" class="w-full max-w-xs bg-slate-900 border border-slate-800 rounded-3xl p-6 text-center shadow-2xl">
+<div class="w-12 h-12 rounded-2xl bg-brand-500/20 text-brand-100 flex items-center justify-center mx-auto mb-3"><i data-lucide="lock" class="w-6 h-6"></i></div>
+<h2 class="text-white font-bold text-lg">Brankas Terkunci</h2>
+<p class="text-xs text-slate-400 mt-1">Masukkan PIN untuk membuka</p>
+<div id="pinDots" class="flex justify-center gap-3 my-5"></div>
+<div class="grid grid-cols-3 gap-2.5">
+<button onclick="pressPin('1')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">1</button>
+<button onclick="pressPin('2')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">2</button>
+<button onclick="pressPin('3')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">3</button>
+<button onclick="pressPin('4')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">4</button>
+<button onclick="pressPin('5')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">5</button>
+<button onclick="pressPin('6')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">6</button>
+<button onclick="pressPin('7')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">7</button>
+<button onclick="pressPin('8')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">8</button>
+<button onclick="pressPin('9')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">9</button>
+<button onclick="clearPin()" class="h-12 rounded-xl bg-slate-800/60 hover:bg-slate-700 text-slate-400 text-xs font-medium transition">Hapus</button>
+<button onclick="pressPin('0')" class="h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base transition active:scale-95">0</button>
+<button onclick="backspacePin()" class="h-12 rounded-xl bg-slate-800/60 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition"><i data-lucide="delete" class="w-4 h-4"></i></button>
+</div>
+</div>
+</div>
+
+<!-- APP LAYOUT -->
+<div class="flex h-screen overflow-hidden">
+<aside class="hidden md:flex md:flex-col w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shrink-0">
+<div class="h-16 flex items-center gap-3 px-6 border-b border-slate-100 dark:border-slate-800">
+<svg class="w-9 h-9 rounded-xl shadow-sm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<rect width="100" height="100" rx="22" fill="#002b5c"/>
+<ellipse cx="62" cy="67" rx="19" ry="7" fill="#dce3ea"/>
+<path d="M43 56 v11 a19 7 0 0 0 38 0 v-11 z" fill="#ffffff"/>
+<ellipse cx="62" cy="56" rx="19" ry="7" fill="#e6ecf2"/>
+<path d="M43 45 v11 a19 7 0 0 0 38 0 v-11 z" fill="#f5f7fa"/>
+<ellipse cx="62" cy="45" rx="19" ry="7" fill="#dbe3ec"/>
+<path d="M33 22 h25 l12 12 v26 h-37 z" fill="#ffffff"/>
+<path d="M58 22 v12 h12 z" fill="#e58c2a"/>
+<rect x="39" y="34" width="12" height="3" rx="1.5" fill="#d8e0e8"/>
+<rect x="39" y="42" width="21" height="3" rx="1.5" fill="#d8e0e8"/>
+<rect x="39" y="50" width="18" height="3" rx="1.5" fill="#d8e0e8"/>
+<path d="M22 60 v11 a11 4.5 0 0 0 22 0 v-11 z" fill="#f1f5f9"/>
+<ellipse cx="33" cy="60" rx="11" ry="4.5" fill="#dbe3ec"/>
+<path d="M22 49 v11 a11 4.5 0 0 0 22 0 v-11 z" fill="#ffffff"/>
+<ellipse cx="33" cy="49" rx="11" ry="4.5" fill="#e58c2a"/>
+</svg>
+<div><h1 class="font-bold text-lg">Arsipa</h1><p class="text-[11px] text-slate-500">Arsip Pribadi • PWA</p></div>
+</div>
+<nav class="flex-1 overflow-y-auto px-3 py-5 space-y-1">
+<p class="px-3 text-[11px] font-semibold text-slate-400 uppercase mb-2">Menu Utama</p>
+<button onclick="switchNav(this,'Dashboard')" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-100"><i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard</button>
+<button onclick="switchNav(this,'Favorit')" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"><i data-lucide="star" class="w-4 h-4"></i> Favorit</button>
+<p class="px-3 pt-6 text-[11px] font-semibold text-slate-400 uppercase mb-2">Kategori</p>
+<div id="categoryList"></div>
+<button onclick="openAddCategoryModal()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 mt-2"><i data-lucide="plus-circle" class="w-4 h-4"></i> Tambah Kategori</button>
+</nav>
+<div class="p-4 m-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60 space-y-3">
+<div class="flex items-center gap-2 text-xs font-medium">
+<span id="networkDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+<span id="networkText" class="text-slate-600 dark:text-slate-300">Online • IndexedDB Aktif</span>
+</div>
+<div>
+<div class="flex justify-between text-xs font-medium mb-1.5"><span class="text-slate-500">Penyimpanan</span><span id="storagePct" class="text-brand-600 font-semibold">0%</span></div>
+<div class="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden"><div id="storageBar" class="h-full bg-brand-500 rounded-full" style="width:0%"></div></div>
+<p id="storageLabel" class="text-[11px] text-slate-500 mt-1.5">0 MB dari 15 GB</p>
+</div>
+</div>
+</aside>
+
+<div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+<header class="h-16 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-4 sm:px-6 shrink-0 z-10">
+<div class="flex md:hidden items-center gap-2"><span class="font-bold text-base">Arsipa</span></div>
+<div class="hidden sm:flex items-center flex-1 max-w-md relative">
+<i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5"></i>
+<input id="searchInput" type="text" oninput="renderDocuments()" placeholder="Cari dokumen..." class="w-full pl-10 pr-4 py-2 bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-brand-500 rounded-xl text-sm outline-none">
+</div>
+<div class="flex items-center gap-1.5 sm:gap-2">
+<button onclick="togglePrivacy()" id="privacyBtn" class="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="eye-off" class="w-5 h-5"></i></button>
+<button onclick="lockVault()" class="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="lock" class="w-5 h-5"></i></button>
+<button onclick="toggleTheme()" class="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="moon" class="w-5 h-5 dark:hidden"></i><i data-lucide="sun" class="w-5 h-5 hidden dark:block"></i></button>
+<button onclick="openSettingsModal()" class="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="settings" class="w-5 h-5"></i></button>
+<button onclick="openUploadModal()" class="hidden sm:flex items-center gap-1.5 bg-brand-500 hover:bg-brand-600 text-white text-sm font-medium px-4 py-2 rounded-xl shadow-sm active:scale-95 ml-1"><i data-lucide="plus" class="w-4 h-4"></i> Unggah</button>
+</div>
+</header>
+
+<main class="flex-1 overflow-y-auto p-4 sm:p-6 pb-24 md:pb-8 space-y-6">
+<div><h2 id="pageTitle" class="text-xl sm:text-2xl font-bold">Dashboard Ringkasan</h2><p class="text-xs text-slate-500">Simpan file secara lokal & siap offline. 💡 Seret file dari folder!</p></div>
+
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+<div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm"><span class="text-xs font-medium text-slate-500">Total Dokumen</span><div id="kpi-total" class="text-2xl font-bold mt-1">0</div></div>
+<div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm"><span class="text-xs font-medium text-slate-500">Kapasitas</span><div id="kpi-storage" class="text-2xl font-bold mt-1">0 MB</div></div>
+<div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm"><span class="text-xs font-medium text-slate-500">Kedaluwarsa</span><div id="kpi-expiry" class="text-2xl font-bold mt-1">0</div></div>
+<div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm"><span class="text-xs font-medium text-slate-500">Favorit</span><div id="kpi-starred" class="text-2xl font-bold mt-1">0</div></div>
+</section>
+
+<section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+<div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+<div id="categoryChips" class="flex items-center gap-1.5 overflow-x-auto"></div>
+<div class="flex items-center gap-2">
+<div class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+<button onclick="setViewMode('table')" id="btn-view-table" class="view-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 shadow-sm text-brand-600">Tabel</button>
+<button onclick="setViewMode('bento')" id="btn-view-bento" class="view-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500">Bento</button>
+<button onclick="setViewMode('timeline')" id="btn-view-timeline" class="view-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500">Timeline</button>
+</div>
+<button onclick="clearAllDocuments()" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15">Kosongkan</button>
+</div>
+</div>
+<div id="docsContainer" class="p-4"></div>
+<div id="emptyState" class="hidden py-12 text-center px-4">
+<div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-3 text-slate-400"><i data-lucide="folder-open" class="w-6 h-6"></i></div>
+<p class="font-medium text-sm">Belum ada dokumen</p>
+<p class="text-xs text-slate-500 mt-1">Klik <b>Unggah</b> atau seret file.</p>
+</div>
+</section>
+</main>
+</div>
+</div>
+
+<!-- MOBILE NAV -->
+<nav class="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 flex items-center justify-around px-2 z-20">
+<button onclick="filterByCategory('Semua')" class="flex flex-col items-center gap-1 text-brand-600 text-[10px] font-medium p-2"><i data-lucide="home" class="w-5 h-5"></i> Beranda</button>
+<button onclick="setViewMode('bento')" class="flex flex-col items-center gap-1 text-slate-500 text-[10px] font-medium p-2"><i data-lucide="layout-grid" class="w-5 h-5"></i> Bento</button>
+<button onclick="openUploadModal()" class="-mt-7 p-3.5 rounded-full bg-brand-500 text-white shadow-lg ring-4 ring-slate-50 dark:ring-slate-950 active:scale-95"><i data-lucide="plus" class="w-6 h-6"></i></button>
+<button onclick="toggleStarFilter()" class="flex flex-col items-center gap-1 text-slate-500 text-[10px] font-medium p-2"><i data-lucide="star" class="w-5 h-5"></i> Favorit</button>
+<button onclick="lockVault()" class="flex flex-col items-center gap-1 text-slate-500 text-[10px] font-medium p-2"><i data-lucide="lock" class="w-5 h-5"></i> Kunci</button>
+</nav>
+
+<!-- MODAL UNGGAH (TANPA FORM) -->
+<div id="uploadModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+<div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 sticky top-0 bg-white dark:bg-slate-900">
+<h3 class="font-semibold text-base">Unggah Dokumen Baru</h3>
+<button type="button" onclick="closeUploadModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+</div>
+<div class="p-5 space-y-3.5">
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Nama Dokumen</label><input id="docTitle" type="text" placeholder="Contoh: Rekap Nilai" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-brand-500"></div>
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Kategori</label><select id="docCategory" class="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></select></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Tahun</label><input id="docYear" type="number" value="2026" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></div>
+</div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Periode / Keterangan</label><input id="docPeriod" type="text" placeholder="Semester 5 / 2026" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-brand-500"></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Tanggal Kedaluwarsa (Opsional)</label><input id="docExpiry" type="date" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Pilih File</label><input id="docFile" type="file" class="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-600"></div>
+<div class="flex justify-end gap-2 pt-2">
+<button type="button" onclick="closeUploadModal()" class="px-4 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button>
+<button type="button" onclick="doUpload()" class="px-4 py-2 rounded-xl text-sm font-medium bg-brand-500 hover:bg-brand-600 text-white">Simpan</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- MODAL EDIT (TANPA FORM) -->
+<div id="editModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+<div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 sticky top-0 bg-white dark:bg-slate-900">
+<h3 class="font-semibold text-base">Edit Metadata</h3>
+<button type="button" onclick="closeEditModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+</div>
+<div class="p-5 space-y-3.5">
+<input type="hidden" id="editId">
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Nama Dokumen</label><input id="editTitle" type="text" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></div>
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Kategori</label><select id="editCategory" class="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></select></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Tahun</label><input id="editYear" type="number" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></div>
+</div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Periode</label><input id="editPeriod" type="text" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Tanggal Kedaluwarsa</label><input id="editExpiry" type="date" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></div>
+<div class="flex justify-end gap-2 pt-2">
+<button type="button" onclick="closeEditModal()" class="px-4 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button>
+<button type="button" onclick="doEdit()" class="px-4 py-2 rounded-xl text-sm font-medium bg-brand-500 hover:bg-brand-600 text-white">Perbarui</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- MODAL PREVIEW -->
+<div id="previewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+<div class="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+<div class="min-w-0 pr-4"><h3 id="previewTitle" class="font-semibold text-base truncate">Nama Dokumen</h3><p id="previewMeta" class="text-xs text-slate-500 mt-0.5">Kategori • Periode</p></div>
+<button onclick="closePreviewModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+</div>
+<div id="previewContent" class="p-5 bg-slate-50 dark:bg-slate-950 flex items-center justify-center min-h-[260px] max-h-[65vh] overflow-auto"></div>
+</div>
+</div>
+
+<!-- MODAL PENGATURAN -->
+<div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+<div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 sticky top-0 bg-white dark:bg-slate-900">
+<h3 class="font-semibold text-base flex items-center gap-2"><i data-lucide="settings" class="w-4 h-4"></i> Pengaturan & Backup</h3>
+<button onclick="closeSettingsModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+</div>
+<div class="p-5 space-y-4">
+<div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20">
+<p class="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4"></i> Auto-Lock Aktif (5 Menit)</p>
+<p class="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">Brankas terkunci otomatis setelah 5 menit tidak ada aktivitas.</p>
+</div>
+<div>
+<label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Ubah PIN Brankas</label>
+<p class="text-[11px] text-slate-500 mb-2">Ganti PIN dengan PIN pribadi (4-6 digit).</p>
+<button onclick="openChangePinModal()" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"><i data-lucide="key-round" class="w-4 h-4"></i> Ubah PIN</button>
+</div>
+<div>
+<label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Ekspor Data (Backup)</label>
+<button onclick="exportBackup()" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-brand-500 hover:bg-brand-600 text-white"><i data-lucide="download" class="w-4 h-4"></i> Unduh Backup (.zip)</button>
+</div>
+<div>
+<label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Impor Data (Restore)</label>
+<label class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 cursor-pointer"><i data-lucide="upload" class="w-4 h-4"></i> Pilih File .zip<input type="file" accept=".zip" class="hidden" onchange="importBackup(this)"></label>
+</div>
+</div>
+</div>
+</div>
+
+<!-- MODAL GANTI PIN (TANPA FORM) -->
+<div id="changePinModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+<div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+<h3 class="font-semibold text-base flex items-center gap-2"><i data-lucide="key-round" class="w-4 h-4"></i> Ubah PIN</h3>
+<button onclick="closeChangePinModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+</div>
+<div class="p-5 space-y-3.5">
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">PIN Lama</label><input id="oldPin" type="password" maxlength="6" placeholder="PIN saat ini" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-brand-500 tracking-widest"></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">PIN Baru (4-6 digit)</label><input id="newPin" type="password" minlength="4" maxlength="6" placeholder="PIN baru" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-brand-500 tracking-widest"></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Konfirmasi PIN Baru</label><input id="confirmPin" type="password" minlength="4" maxlength="6" placeholder="Ulangi PIN baru" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-brand-500 tracking-widest"></div>
+<p class="text-[11px] text-rose-500 dark:text-rose-400 hidden" id="pinError"></p>
+<div class="flex justify-end gap-2 pt-2">
+<button type="button" onclick="closeChangePinModal()" class="px-4 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button>
+<button type="button" onclick="doChangePin()" class="px-4 py-2 rounded-xl text-sm font-medium bg-brand-500 hover:bg-brand-600 text-white">Simpan PIN</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- MODAL TAMBAH KATEGORI (TANPA FORM) -->
+<div id="addCategoryModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+<div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+<h3 class="font-semibold text-base">Tambah Kategori</h3>
+<button onclick="closeAddCategoryModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+</div>
+<div class="p-5 space-y-3.5">
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Nama Kategori</label><input id="newCategoryName" type="text" placeholder="Contoh: Surat Tugas" class="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-brand-500"></div>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Warna</label>
+<select id="newCategoryColor" class="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none">
+<option value="blue">Biru</option><option value="emerald">Hijau</option><option value="amber">Kuning</option><option value="purple">Ungu</option><option value="rose">Merah</option><option value="cyan">Cyan</option>
+</select></div>
+<div class="flex justify-end gap-2 pt-2">
+<button type="button" onclick="closeAddCategoryModal()" class="px-4 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button>
+<button type="button" onclick="doAddCategory()" class="px-4 py-2 rounded-xl text-sm font-medium bg-brand-500 hover:bg-brand-600 text-white">Tambah</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- MODAL BATCH UPLOAD (TANPA FORM) -->
+<div id="batchUploadModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+<div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+<div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+<h3 class="font-semibold text-base">Upload Massal</h3>
+<button onclick="closeBatchUploadModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+</div>
+<div class="p-5 space-y-3.5">
+<p class="text-xs text-slate-500">Anda akan mengunggah <span id="batchCount" class="font-semibold">0</span> file.</p>
+<div><label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Pilih Kategori</label><select id="batchCategory" class="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none"></select></div>
+<div class="flex justify-end gap-2 pt-2">
+<button type="button" onclick="closeBatchUploadModal()" class="px-4 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button>
+<button type="button" onclick="doBatchUpload()" class="px-4 py-2 rounded-xl text-sm font-medium bg-brand-500 hover:bg-brand-600 text-white">Upload</button>
+</div>
+</div>
+</div>
+</div>
+
+<!-- TOAST -->
+<div id="toast" class="hidden fixed bottom-20 md:bottom-6 right-4 md:right-6 z-[300] bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-3 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 max-w-sm">
+<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0"></i>
+<span id="toastMsg"></span>
+</div>
+
+<script>
+// ============ STATE ============
+const DEFAULT_PIN = '1234';
+const MAX_STORAGE_BYTES = 15 * 1024 * 1024 * 1024;
+const DEFAULT_CATEGORIES = [
+    { name: 'Pendidikan', color: 'blue' },
+    { name: 'Rekap Nilai', color: 'emerald' },
+    { name: 'Identitas', color: 'amber' },
+    { name: 'Sertifikat', color: 'purple' }
+];
+
+window.documents = [];
+let activeCategory = 'Semua';
+let onlyStarred = false;
+let viewMode = 'table';
+let privacyMode = false;
+let enteredPin = '';
+let activePreviewUrl = null;
+let autoLockTimer = null;
+let db = null;
+let dragCounter = 0;
+let batchFiles = null;
+
+// ============ PIN ============
+function getCurrentPin() { return localStorage.getItem('arsipa_pin') || DEFAULT_PIN; }
+function getPinLength() { return getCurrentPin().length; }
+
+// ============ CATEGORIES ============
+function getCategories() {
+    try { const s = localStorage.getItem('arsipa_categories'); if (s) return JSON.parse(s); } catch(e) {}
+    return [...DEFAULT_CATEGORIES];
+}
+function saveCategories(c) { localStorage.setItem('arsipa_categories', JSON.stringify(c)); }
+
+// ============ INDEXEDDB ============
+function initDB() {
+    return new Promise((resolve) => {
+        if (!window.indexedDB) return resolve(null);
+        const req = indexedDB.open('ArsipaDB', 1);
+        req.onupgradeneeded = (e) => {
+            const idb = e.target.result;
+            if (!idb.objectStoreNames.contains('documents')) idb.createObjectStore('documents', { keyPath: 'id' });
+        };
+        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onerror = () => resolve(null);
+    });
+}
+
+async function loadDocumentsFromDB() {
+    await initDB();
+    if (!db) { renderDocuments(); return; }
+    const tx = db.transaction('documents', 'readonly');
+    const req = tx.objectStore('documents').getAll();
+    req.onsuccess = () => {
+        window.documents = (req.result || []).sort((a, b) => Number(b.id) - Number(a.id));
+        renderDocuments();
+    };
+}
+
+function saveDocToDB(doc) {
+    if (!db) return;
+    try { const tx = db.transaction('documents', 'readwrite'); tx.objectStore('documents').put(doc); } catch(e) { console.error(e); }
+}
+function deleteDocFromDB(id) {
+    if (!db) return;
+    try { const tx = db.transaction('documents', 'readwrite'); tx.objectStore('documents').delete(String(id)); } catch(e) { console.error(e); }
+}
+
+// ============ HELPERS ============
+function formatBytes(bytes) {
+    if (!bytes || bytes === 0) return '0 B';
+    const k = 1024, sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return (bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1) + ' ' + sizes[i];
+}
+function getCategoryColor(n) { const c = getCategories().find(x => x.name === n); return c ? c.color : 'blue'; }
+function getBadgeColor(cat) {
+    const color = getCategoryColor(cat);
+    const m = {
+        'blue':'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
+        'emerald':'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+        'amber':'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+        'purple':'bg-purple-50 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300',
+        'rose':'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+        'cyan':'bg-cyan-50 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300'
+    };
+    return m[color] || m['blue'];
+}
+function getDotColor(cat) {
+    const color = getCategoryColor(cat);
+    const m = {'blue':'bg-blue-500','emerald':'bg-emerald-500','amber':'bg-amber-500','purple':'bg-purple-500','rose':'bg-rose-500','cyan':'bg-cyan-500'};
+    return m[color] || m['blue'];
+}
+function getExpiryBadge(d) {
+    if (!d) return '';
+    const diff = Math.ceil((new Date(d+'T23:59:59') - new Date()) / 86400000);
+    if (diff < 0) return ` <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400 ml-1.5">Kedaluwarsa</span>`;
+    if (diff <= 60) return ` <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 ml-1.5">${diff} hari lagi</span>`;
+    return '';
+}
+function detectFileType(file) {
+    if (!file) return 'PDF';
+    if (file.type.includes('image')) return 'IMG';
+    if (file.name && file.name.includes('.')) return file.name.split('.').pop().toUpperCase().slice(0, 4);
+    return 'FILE';
+}
+
+// ============ RENDER ============
+function updateKPIs() {
+    const totalBytes = window.documents.reduce((a, d) => a + (d.sizeBytes || 0), 0);
+    const pct = Math.min(100, (totalBytes / MAX_STORAGE_BYTES) * 100);
+    const now = new Date();
+    const expCount = window.documents.filter(d => {
+        if (!d.expiryDate) return false;
+        return Math.ceil((new Date(d.expiryDate+'T23:59:59') - now) / 86400000) <= 60;
+    }).length;
+    document.getElementById('kpi-total').textContent = window.documents.length;
+    document.getElementById('kpi-storage').textContent = formatBytes(totalBytes);
+    document.getElementById('kpi-expiry').textContent = expCount;
+    document.getElementById('kpi-starred').textContent = window.documents.filter(d => d.starred).length;
+    document.getElementById('storagePct').textContent = pct < 0.1 ? '<0.1%' : pct.toFixed(1) + '%';
+    document.getElementById('storageBar').style.width = Math.max(2, pct) + '%';
+    document.getElementById('storageLabel').textContent = `${formatBytes(totalBytes)} dari 15 GB`;
+}
+
+function renderCategoryList() {
+    const cats = getCategories();
+    document.getElementById('categoryList').innerHTML = cats.map(c => `
+        <button onclick="filterByCategory('${c.name.replace(/'/g,"\\'")}')" class="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 group">
+            <span class="flex items-center gap-2.5"><span class="w-2 h-2 rounded-full ${getDotColor(c.name)}"></span> ${c.name}</span>
+            ${!DEFAULT_CATEGORIES.find(x => x.name === c.name) ? `<span onclick="event.stopPropagation();deleteCategory('${c.name.replace(/'/g,"\\'")}')" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-200 dark:hover:bg-slate-700"><i data-lucide="x" class="w-3 h-3"></i></span>` : ''}
+        </button>
+    `).join('');
+    document.getElementById('categoryChips').innerHTML = `<button onclick="filterByCategory('Semua')" class="chip-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-brand-500 text-white whitespace-nowrap">Semua</button>` +
+        cats.map(c => `<button onclick="filterByCategory('${c.name.replace(/'/g,"\\'")}')" class="chip-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 whitespace-nowrap">${c.name}</button>`).join('');
+    lucide.createIcons();
+}
+
+function populateCategorySelects() {
+    const html = getCategories().map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+    ['docCategory','editCategory','batchCategory'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = html; });
+}
+
+function renderDocuments() {
+    updateKPIs();
+    const container = document.getElementById('docsContainer');
+    const emptyState = document.getElementById('emptyState');
+    const q = (document.getElementById('searchInput').value || '').toLowerCase();
+    const list = window.documents.filter(d => {
+        const mc = activeCategory === 'Semua' || d.category === activeCategory;
+        const ms = !onlyStarred || d.starred;
+        const mq = d.title.toLowerCase().includes(q) || d.category.toLowerCase().includes(q) || (d.period||'').toLowerCase().includes(q);
+        return mc && ms && mq;
+    });
+    if (list.length === 0) { container.innerHTML = ''; emptyState.classList.remove('hidden'); lucide.createIcons(); return; }
+    emptyState.classList.add('hidden');
+    const blurCls = privacyMode ? 'privacy-blur' : '';
+    if (viewMode === 'table') {
+        container.innerHTML = `<div class="overflow-x-auto"><table class="w-full text-left border-collapse">
+            <thead><tr class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
+            <th class="pb-3 pr-4">Nama</th><th class="pb-3 pr-4 hidden sm:table-cell">Kategori</th><th class="pb-3 pr-4 hidden md:table-cell">Periode</th><th class="pb-3 pr-4 hidden lg:table-cell">Ukuran</th><th class="pb-3 text-right">Aksi</th>
+            </tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+            ${list.map(d => `<tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                <td class="py-3.5 pr-4"><div class="flex items-center gap-3"><div class="w-9 h-9 rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-100 flex items-center justify-center text-[10px] font-bold shrink-0">${d.type}</div><div class="min-w-0"><p onclick="openPreview('${d.id}')" class="${blurCls} font-medium cursor-pointer hover:text-brand-600 truncate">${d.title}${getExpiryBadge(d.expiryDate)}</p><p class="text-[11px] text-slate-400 sm:hidden">${d.category} • ${d.size}</p></div></div></td>
+                <td class="py-3.5 pr-4 hidden sm:table-cell"><span class="px-2.5 py-1 rounded-lg text-[11px] font-medium ${getBadgeColor(d.category)}">${d.category}</span></td>
+                <td class="py-3.5 pr-4 hidden md:table-cell text-xs text-slate-500">${d.period}</td>
+                <td class="py-3.5 pr-4 hidden lg:table-cell text-xs text-slate-500">${d.size}</td>
+                <td class="py-3.5 text-right whitespace-nowrap">
+                    <button onclick="toggleStar('${d.id}')" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 ${d.starred?'text-amber-400':'text-slate-400'}"><i data-lucide="star" class="w-4 h-4 ${d.starred?'fill-amber-400':''}"></i></button>
+                    ${d.fileBlob?`<button onclick="downloadDoc('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="download" class="w-4 h-4"></i></button>`:''}
+                    <button onclick="openEditModal('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                    <button onclick="openPreview('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="eye" class="w-4 h-4"></i></button>
+                    <button onclick="deleteDoc('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </td></tr>`).join('')}
+            </tbody></table></div>`;
+    } else if (viewMode === 'bento') {
+        container.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${list.map(d => `<div class="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-col justify-between hover:border-brand-500/40">
+                <div><div class="flex items-center justify-between mb-3"><span class="px-2.5 py-1 rounded-lg text-[11px] font-medium ${getBadgeColor(d.category)}">${d.category}</span><span class="text-[11px] font-bold text-slate-400">${d.type}</span></div>
+                <h4 onclick="openPreview('${d.id}')" class="${blurCls} font-semibold text-sm cursor-pointer hover:text-brand-600">${d.title}${getExpiryBadge(d.expiryDate)}</h4>
+                <p class="text-xs text-slate-500 mt-1">${d.period} • ${d.size}</p></div>
+                <div class="flex items-center justify-between mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-700/60">
+                    <button onclick="toggleStar('${d.id}')" class="p-1.5 rounded-lg ${d.starred?'text-amber-400':'text-slate-400'}"><i data-lucide="star" class="w-4 h-4 ${d.starred?'fill-amber-400':''}"></i></button>
+                    <div class="flex items-center gap-1">
+                        ${d.fileBlob?`<button onclick="downloadDoc('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600"><i data-lucide="download" class="w-4 h-4"></i></button>`:''}
+                        <button onclick="openEditModal('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                        <button onclick="openPreview('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-brand-600"><i data-lucide="eye" class="w-4 h-4"></i></button>
+                        <button onclick="deleteDoc('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                    </div>
+                </div>
+            </div>`).join('')}</div>`;
+    } else {
+        const groups = {};
+        list.forEach(d => { const y = d.year || 2026; (groups[y] = groups[y] || []).push(d); });
+        const years = Object.keys(groups).sort((a,b) => b-a);
+        container.innerHTML = `<div class="space-y-6">${years.map(y => `<div>
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-50 dark:bg-brand-500/15 text-brand-600 dark:text-brand-100 text-xs font-bold mb-3">${y}</div>
+            <div class="border-l-2 border-slate-200 dark:border-slate-700 pl-4 space-y-2.5">
+                ${groups[y].map(d => `<div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40">
+                    <div onclick="openPreview('${d.id}')" class="cursor-pointer min-w-0"><p class="${blurCls} font-medium text-sm truncate">${d.title}${getExpiryBadge(d.expiryDate)}</p><p class="text-xs text-slate-500">${d.category} • ${d.period} • ${d.size}</p></div>
+                    <div class="flex items-center gap-0.5 shrink-0">
+                        <button onclick="toggleStar('${d.id}')" class="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700 ${d.starred?'text-amber-400':'text-slate-400'}"><i data-lucide="star" class="w-4 h-4 ${d.starred?'fill-amber-400':''}"></i></button>
+                        ${d.fileBlob?`<button onclick="downloadDoc('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-slate-200/60 dark:hover:bg-slate-700"><i data-lucide="download" class="w-4 h-4"></i></button>`:''}
+                        <button onclick="openEditModal('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-200/60 dark:hover:bg-slate-700"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                        <button onclick="openPreview('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 dark:hover:bg-slate-700"><i data-lucide="eye" class="w-4 h-4"></i></button>
+                        <button onclick="deleteDoc('${d.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-200/60 dark:hover:bg-slate-700"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                    </div>
+                </div>`).join('')}
+            </div></div>`).join('')}</div>`;
+    }
+    lucide.createIcons();
+}
+
+// ============ ACTIONS ============
+function filterByCategory(cat) {
+    activeCategory = cat; onlyStarred = false;
+    document.querySelectorAll('.chip-btn').forEach(b => {
+        b.className = b.textContent.trim() === cat
+            ? 'chip-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-brand-500 text-white whitespace-nowrap'
+            : 'chip-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 whitespace-nowrap';
+    });
+    renderDocuments();
+}
+function switchNav(el, name) {
+    document.querySelectorAll('.nav-btn').forEach(b => b.className = 'nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800');
+    el.className = 'nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-100';
+    if (name === 'Favorit') { onlyStarred = true; activeCategory = 'Semua'; document.getElementById('pageTitle').textContent = 'Dokumen Favorit'; renderDocuments(); }
+    else { document.getElementById('pageTitle').textContent = 'Dashboard Ringkasan'; filterByCategory('Semua'); }
+}
+function setViewMode(mode) {
+    viewMode = mode;
+    ['table','bento','timeline'].forEach(m => {
+        const btn = document.getElementById('btn-view-'+m);
+        btn.className = m === mode ? 'view-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 shadow-sm text-brand-600 dark:text-brand-100' : 'view-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500';
+    });
+    renderDocuments();
+}
+function toggleStarFilter() { onlyStarred = !onlyStarred; renderDocuments(); }
+function togglePrivacy() {
+    privacyMode = !privacyMode;
+    document.getElementById('privacyBtn').classList.toggle('text-brand-600', privacyMode);
+    renderDocuments();
+    showToast(privacyMode ? 'Mode Privasi aktif' : 'Mode Privasi dimatikan');
+}
+function toggleTheme() { document.documentElement.classList.toggle('dark'); }
+function toggleStar(id) { const d = window.documents.find(x => String(x.id) === String(id)); if (d) { d.starred = !d.starred; saveDocToDB(d); renderDocuments(); } }
+
+function downloadDoc(id) {
+    const d = window.documents.find(x => String(x.id) === String(id));
+    if (!d || !d.fileBlob) { showToast('File tidak ditemukan'); return; }
+    const url = URL.createObjectURL(d.fileBlob);
+    const a = document.createElement('a');
+    a.href = url; a.download = d.fileName || `${d.title}.${d.type.toLowerCase()}`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('File sedang diunduh...');
+}
+function deleteDoc(id) {
+    if (!confirm('Hapus dokumen ini?')) return;
+    window.documents = window.documents.filter(d => String(d.id) !== String(id));
+    deleteDocFromDB(id); renderDocuments(); showToast('Dokumen dihapus.');
+}
+function clearAllDocuments() {
+    if (!confirm('Hapus SEMUA dokumen?')) return;
+    window.documents = [];
+    if (db) try { db.transaction('documents','readwrite').objectStore('documents').clear(); } catch(e) {}
+    renderDocuments(); showToast('Brankas dikosongkan.');
+}
+
+// ============ UPLOAD (TANPA FORM) ============
+function openUploadModal(fileFromDrag = null) {
+    document.getElementById('uploadModal').classList.remove('hidden');
+    document.getElementById('docTitle').value = '';
+    document.getElementById('docPeriod').value = '';
+    document.getElementById('docExpiry').value = '';
+    document.getElementById('docYear').value = new Date().getFullYear();
+    document.getElementById('docFile').value = '';
+    populateCategorySelects();
+    if (fileFromDrag) {
+        const dt = new DataTransfer();
+        dt.items.add(fileFromDrag);
+        document.getElementById('docFile').files = dt.files;
+        document.getElementById('docTitle').value = fileFromDrag.name.replace(/\.[^/.]+$/, "");
+    }
+    lucide.createIcons();
+}
+function closeUploadModal() { document.getElementById('uploadModal').classList.add('hidden'); }
+
+function doUpload() {
+    const title = document.getElementById('docTitle').value.trim();
+    const category = document.getElementById('docCategory').value;
+    const year = parseInt(document.getElementById('docYear').value, 10) || new Date().getFullYear();
+    const period = document.getElementById('docPeriod').value.trim();
+    const expiryDate = document.getElementById('docExpiry').value || '';
+    const file = document.getElementById('docFile').files[0];
+    
+    if (!title) { showToast('❌ Nama dokumen wajib diisi!'); return; }
+    if (!period) { showToast('❌ Periode wajib diisi!'); return; }
+    
+    const detectedType = detectFileType(file);
+    const newDoc = {
+        id: String(Date.now()),
+        title, category, period, year, expiryDate,
+        size: file ? formatBytes(file.size) : '0 B',
+        sizeBytes: file ? file.size : 0,
+        type: detectedType,
+        starred: false,
+        fileName: file ? file.name : `${title}.pdf`,
+        fileBlob: file || null
+    };
+    window.documents.unshift(newDoc);
+    saveDocToDB(newDoc);
+    closeUploadModal();
+    filterByCategory('Semua');
+    showToast(`✅ "${title}" tersimpan!`);
+}
+
+// ============ EDIT (TANPA FORM) ============
+function openEditModal(id) {
+    const d = window.documents.find(x => String(x.id) === String(id));
+    if (!d) return;
+    populateCategorySelects();
+    document.getElementById('editId').value = d.id;
+    document.getElementById('editTitle').value = d.title;
+    document.getElementById('editCategory').value = d.category;
+    document.getElementById('editYear').value = d.year || 2026;
+    document.getElementById('editPeriod').value = d.period || '';
+    document.getElementById('editExpiry').value = d.expiryDate || '';
+    document.getElementById('editModal').classList.remove('hidden');
+    lucide.createIcons();
+}
+function closeEditModal() { document.getElementById('editModal').classList.add('hidden'); }
+
+function doEdit() {
+    const id = document.getElementById('editId').value;
+    const d = window.documents.find(x => String(x.id) === String(id));
+    if (d) {
+        d.title = document.getElementById('editTitle').value.trim();
+        d.category = document.getElementById('editCategory').value;
+        d.year = parseInt(document.getElementById('editYear').value, 10) || 2026;
+        d.period = document.getElementById('editPeriod').value.trim();
+        d.expiryDate = document.getElementById('editExpiry').value || '';
+        saveDocToDB(d);
+        renderDocuments();
+        showToast('✅ Metadata diperbarui.');
+    }
+    closeEditModal();
+}
+
+// ============ PREVIEW ============
+function openPreview(id) {
+    const d = window.documents.find(x => String(x.id) === String(id));
+    if (!d) return;
+    if (activePreviewUrl) { URL.revokeObjectURL(activePreviewUrl); activePreviewUrl = null; }
+    document.getElementById('previewTitle').textContent = d.title;
+    document.getElementById('previewMeta').textContent = `${d.category} • ${d.period} • ${d.size}`;
+    const area = document.getElementById('previewContent');
+    if (d.fileBlob) {
+        activePreviewUrl = URL.createObjectURL(d.fileBlob);
+        const mime = d.fileBlob.type || '';
+        if (d.type === 'IMG' || mime.startsWith('image/')) area.innerHTML = `<img src="${activePreviewUrl}" class="max-h-[55vh] rounded-xl object-contain">`;
+        else if (d.type === 'PDF' || mime === 'application/pdf') area.innerHTML = `<iframe src="${activePreviewUrl}" class="w-full h-[55vh] rounded-xl bg-white"></iframe>`;
+        else area.innerHTML = `<div class="text-center space-y-3 py-6"><div class="w-14 h-14 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto font-bold text-sm">${d.type}</div><p class="text-sm font-medium">Pratinjau tidak tersedia</p><a href="${activePreviewUrl}" download="${d.fileName||d.title}" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-brand-500 hover:bg-brand-600 text-white"><i data-lucide="download" class="w-4 h-4"></i> Unduh File</a></div>`;
+    } else area.innerHTML = `<div class="text-center"><i data-lucide="file-check-2" class="w-10 h-10 text-brand-500 mx-auto mb-2"></i><p class="text-sm font-medium">Dokumen tanpa file</p></div>`;
+    document.getElementById('previewModal').classList.remove('hidden');
+    lucide.createIcons();
+}
+function closePreviewModal() {
+    document.getElementById('previewModal').classList.add('hidden');
+    if (activePreviewUrl) { URL.revokeObjectURL(activePreviewUrl); activePreviewUrl = null; }
+}
+
+// ============ DRAG & DROP ============
+function initDragAndDrop() {
+    const dz = document.getElementById('dropZone');
+    ['dragenter','dragover','dragleave','drop'].forEach(ev => {
+        document.body.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); }, false);
+    });
+    document.body.addEventListener('dragenter', e => {
+        if (e.dataTransfer && e.dataTransfer.types && e.dataTransfer.types.includes('Files')) { dragCounter++; dz.classList.add('active'); lucide.createIcons(); }
+    }, false);
+    document.body.addEventListener('dragleave', e => { dragCounter--; if (dragCounter <= 0) { dragCounter = 0; dz.classList.remove('active'); } }, false);
+    document.body.addEventListener('drop', e => {
+        dragCounter = 0; dz.classList.remove('active');
+        const files = e.dataTransfer.files;
+        if (!files || files.length === 0) return;
+        const ls = document.getElementById('lockScreen');
+        if (ls && !ls.classList.contains('hidden')) { showToast('Buka brankas dulu.'); return; }
+        if (files.length === 1) openUploadModal(files[0]);
+        else {
+            batchFiles = Array.from(files);
+            populateCategorySelects();
+            document.getElementById('batchCount').textContent = files.length;
+            document.getElementById('batchUploadModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+    }, false);
+}
+function closeBatchUploadModal() { document.getElementById('batchUploadModal').classList.add('hidden'); batchFiles = null; }
+
+function doBatchUpload() {
+    if (!batchFiles || batchFiles.length === 0) { closeBatchUploadModal(); return; }
+    const category = document.getElementById('batchCategory').value;
+    const year = new Date().getFullYear();
+    let count = 0;
+    for (const file of batchFiles) {
+        const newDoc = {
+            id: String(Date.now() + count),
+            title: file.name.replace(/\.[^/.]+$/, ""),
+            category, period: `Diunggah ${year}`, year, expiryDate: '',
+            size: formatBytes(file.size), sizeBytes: file.size,
+            type: detectFileType(file), starred: false,
+            fileName: file.name, fileBlob: file
+        };
+        window.documents.unshift(newDoc);
+        saveDocToDB(newDoc);
+        count++;
+    }
+    renderDocuments();
+    showToast(`✅ ${count} file berhasil diunggah!`);
+    closeBatchUploadModal();
+}
+
+// ============ PIN ============
+function lockVault() { enteredPin = ''; updatePinDots(); document.getElementById('lockScreen').classList.remove('hidden'); lucide.createIcons(); }
+function pressPin(n) {
+    const len = getPinLength();
+    if (enteredPin.length >= len) return;
+    enteredPin += n;
+    updatePinDots();
+    if (enteredPin.length === len) {
+        setTimeout(() => {
+            if (enteredPin === getCurrentPin()) {
+                document.getElementById('lockScreen').classList.add('hidden');
+                resetAutoLock();
+                showToast('Brankas terbuka.');
+            } else {
+                document.getElementById('pinCard').classList.add('shake');
+                setTimeout(() => document.getElementById('pinCard').classList.remove('shake'), 350);
+                enteredPin = ''; updatePinDots();
+                showToast('❌ PIN salah.');
+            }
+        }, 120);
+    }
+}
+function backspacePin() { enteredPin = enteredPin.slice(0, -1); updatePinDots(); }
+function clearPin() { enteredPin = ''; updatePinDots(); }
+function updatePinDots() {
+    const len = getPinLength();
+    let html = '';
+    for (let i = 0; i < len; i++) {
+        const filled = i < enteredPin.length;
+        html += `<span class="w-3.5 h-3.5 rounded-full ${filled?'bg-brand-500 border-2 border-brand-500':'border-2 border-slate-600'} transition"></span>`;
+    }
+    document.getElementById('pinDots').innerHTML = html;
+}
+function resetAutoLock() {
+    clearTimeout(autoLockTimer);
+    const ls = document.getElementById('lockScreen');
+    if (ls && !ls.classList.contains('hidden')) return;
+    autoLockTimer = setTimeout(() => { lockVault(); showToast('🔒 Brankas dikunci otomatis (5 menit).'); }, 5 * 60 * 1000);
+}
+
+// ============ SETTINGS ============
+function openSettingsModal() { document.getElementById('settingsModal').classList.remove('hidden'); lucide.createIcons(); }
+function closeSettingsModal() { document.getElementById('settingsModal').classList.add('hidden'); }
+
+async function exportBackup() {
+    showToast('Menyiapkan backup...');
+    try {
+        const zip = new JSZip();
+        const metadata = [];
+        const filesFolder = zip.folder("files");
+        const tx = db.transaction('documents', 'readonly');
+        const req = tx.objectStore('documents').getAll();
+        req.onsuccess = async () => {
+            const docs = req.result || [];
+            for (const d of docs) {
+                const meta = { ...d }; delete meta.fileBlob; metadata.push(meta);
+                if (d.fileBlob) filesFolder.file(d.fileName || `${d.title}.${d.type.toLowerCase()}`, d.fileBlob);
+            }
+            zip.file("metadata.json", JSON.stringify(metadata, null, 2));
+            zip.file("categories.json", JSON.stringify(getCategories(), null, 2));
+            zip.file("pin.txt", getCurrentPin());
+            const content = await zip.generateAsync({ type: "blob" });
+            const dateStr = new Date().toISOString().split('T')[0];
+            saveAs(content, `Arsipa_Backup_${dateStr}.zip`);
+            showToast('✅ Backup berhasil diunduh!');
+            closeSettingsModal();
+        };
+    } catch (err) { console.error(err); showToast('❌ Gagal backup: ' + err.message); }
+}
+
+async function importBackup(inputElement) {
+    const file = inputElement.files[0];
+    if (!file) return;
+    if (!confirm('Impor akan MENIMPA data. Lanjutkan?')) { inputElement.value = ''; return; }
+    showToast('Memulihkan data...');
+    try {
+        const zip = await JSZip.loadAsync(file);
+        const metadataFile = zip.file("metadata.json");
+        if (!metadataFile) { showToast('❌ File .zip tidak valid.'); inputElement.value = ''; return; }
+        const metadata = JSON.parse(await metadataFile.async("string"));
+        const catsFile = zip.file("categories.json");
+        if (catsFile) localStorage.setItem('arsipa_categories', await catsFile.async("string"));
+        const pinFile = zip.file("pin.txt");
+        if (pinFile) { const p = (await pinFile.async("string")).trim(); if (p) localStorage.setItem('arsipa_pin', p); }
+        if (db) {
+            const clearTx = db.transaction('documents', 'readwrite');
+            await new Promise(r => { const req = clearTx.objectStore('documents').clear(); req.onsuccess = r; req.onerror = r; });
+        }
+        window.documents = [];
+        for (const meta of metadata) {
+            let fileBlob = null;
+            const fn = meta.fileName || `${meta.title}.${(meta.type||'pdf').toLowerCase()}`;
+            const f = zip.file(`files/${fn}`);
+            if (f) fileBlob = await f.async("blob");
+            const doc = { ...meta, fileBlob };
+            window.documents.push(doc);
+            saveDocToDB(doc);
+        }
+        window.documents.sort((a,b) => Number(b.id) - Number(a.id));
+        renderCategoryList(); populateCategorySelects(); renderDocuments();
+        showToast(`✅ ${metadata.length} dokumen dipulihkan!`);
+        closeSettingsModal();
+    } catch (err) { console.error(err); showToast('❌ Gagal impor: ' + err.message); }
+    inputElement.value = '';
+}
+
+// ============ CHANGE PIN (TANPA FORM) ============
+function openChangePinModal() {
+    document.getElementById('changePinModal').classList.remove('hidden');
+    document.getElementById('pinError').classList.add('hidden');
+    document.getElementById('oldPin').value = '';
+    document.getElementById('newPin').value = '';
+    document.getElementById('confirmPin').value = '';
+    lucide.createIcons();
+}
+function closeChangePinModal() { document.getElementById('changePinModal').classList.add('hidden'); }
+
+function doChangePin() {
+    const oldPin = document.getElementById('oldPin').value;
+    const newPin = document.getElementById('newPin').value;
+    const confirmPin = document.getElementById('confirmPin').value;
+    const err = document.getElementById('pinError');
+    err.classList.add('hidden');
+    
+    if (oldPin !== getCurrentPin()) { err.textContent = '❌ PIN lama salah.'; err.classList.remove('hidden'); return; }
+    if (newPin.length < 4 || newPin.length > 6 || !/^\d+$/.test(newPin)) { err.textContent = '❌ PIN baru harus 4-6 digit angka.'; err.classList.remove('hidden'); return; }
+    if (newPin !== confirmPin) { err.textContent = '❌ Konfirmasi PIN tidak cocok.'; err.classList.remove('hidden'); return; }
+    
+    localStorage.setItem('arsipa_pin', newPin);
+    showToast('✅ PIN berhasil diubah!');
+    closeChangePinModal();
+    closeSettingsModal();
+}
+
+// ============ CATEGORY (TANPA FORM) ============
+function openAddCategoryModal() {
+    document.getElementById('addCategoryModal').classList.remove('hidden');
+    document.getElementById('newCategoryName').value = '';
+    lucide.createIcons();
+}
+function closeAddCategoryModal() { document.getElementById('addCategoryModal').classList.add('hidden'); }
+
+function doAddCategory() {
+    const name = document.getElementById('newCategoryName').value.trim();
+    const color = document.getElementById('newCategoryColor').value;
+    if (!name) { showToast('❌ Nama wajib diisi!'); return; }
+    const cats = getCategories();
+    if (cats.find(c => c.name.toLowerCase() === name.toLowerCase())) { showToast('❌ Kategori sudah ada!'); return; }
+    cats.push({ name, color });
+    saveCategories(cats);
+    renderCategoryList();
+    populateCategorySelects();
+    closeAddCategoryModal();
+    showToast(`✅ Kategori "${name}" ditambahkan!`);
+}
+
+function deleteCategory(name) {
+    if (!confirm(`Hapus kategori "${name}"?`)) return;
+    saveCategories(getCategories().filter(c => c.name !== name));
+    if (activeCategory === name) activeCategory = 'Semua';
+    renderCategoryList(); populateCategorySelects(); renderDocuments();
+    showToast(`Kategori "${name}" dihapus.`);
+}
+
+// ============ NETWORK & TOAST ============
+function updateNetworkStatus() {
+    const dot = document.getElementById('networkDot');
+    const text = document.getElementById('networkText');
+    if (navigator.onLine) { dot.className = 'w-2 h-2 rounded-full bg-emerald-500'; text.textContent = 'Online • IndexedDB Aktif'; }
+    else { dot.className = 'w-2 h-2 rounded-full bg-amber-500'; text.textContent = 'Mode Offline Aktif'; }
+}
+window.addEventListener('online', updateNetworkStatus);
+window.addEventListener('offline', updateNetworkStatus);
+
+let toastTimer;
+function showToast(msg) {
+    const t = document.getElementById('toast');
+    document.getElementById('toastMsg').textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add('hidden'), 3000);
+}
+
+// ============ INIT ============
+document.addEventListener('DOMContentLoaded', () => {
+    updateNetworkStatus();
+    renderCategoryList();
+    populateCategorySelects();
+    updatePinDots();
+    loadDocumentsFromDB();
+    resetAutoLock();
+    initDragAndDrop();
+    ['click','keydown','mousemove','touchstart','scroll'].forEach(ev => document.addEventListener(ev, resetAutoLock, { passive: true }));
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+});
+</script>
+</body>
+</html>
